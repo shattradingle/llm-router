@@ -5,14 +5,16 @@ from __future__ import annotations
 import http.client
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+from ._coerce import as_int
 from .config import DEFAULT_TIMEOUT, Config, Provider, chat_completions_url, load_config
 from .keys import ProviderStatus, provider_status, resolve_provider_key
 from .transport import PooledTransport, Transport
 
 _DEFAULT_TRANSPORT = PooledTransport()
+_STRIPPABLE_FEATURES = ("response_format", "reasoning_effort")
 
 __all__ = [
     "CallResult",
@@ -69,13 +71,6 @@ def parse_route(route: str) -> tuple[str, str]:
     return provider, model
 
 
-def _as_int(value: Any) -> int:
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError):
-        return 0
-
-
 def estimate_cost_usd(
     provider: str,
     model: str,
@@ -91,8 +86,8 @@ def estimate_cost_usd(
     price = entry.models.get(model) or entry.models.get("*")
     if not price:
         return 0.0
-    cost = (_as_int(prompt_tokens) / 1_000_000.0) * price[0]
-    cost += (_as_int(completion_tokens) / 1_000_000.0) * price[1]
+    cost = (as_int(prompt_tokens) / 1_000_000.0) * price[0]
+    cost += (as_int(completion_tokens) / 1_000_000.0) * price[1]
     return round(cost, 8)
 
 
@@ -164,6 +159,37 @@ def _request_body(
     return body
 
 
+def _post_stripping_features(
+    transport: Transport,
+    url: str,
+    body: dict[str, Any],
+    headers: Mapping[str, str],
+    timeout: float,
+) -> tuple[int, dict[str, Any], set[str]]:
+    """POST once, retrying a 400 after dropping unsupported optional features."""
+    stripped: set[str] = set()
+    retried = False
+    while True:
+        status, payload = transport.post_json(url, body, headers, timeout)
+        if status != 400 or retried:
+            return status, payload, stripped
+        features = [name for name in _STRIPPABLE_FEATURES if name in body]
+        if not features:
+            return status, payload, stripped
+        retried = True
+        for name in features:
+            body.pop(name, None)
+            stripped.add(name)
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
+def _route_error(route: str, message: str) -> tuple[None, list[dict[str, Any]]]:
+    return None, [{"route": route, "ok": False, "error": message}]
+
+
 def _attempt_route(
     route: str,
     messages: Sequence[Mapping[str, Any]],
@@ -174,73 +200,84 @@ def _attempt_route(
     try:
         provider_name, model = parse_route(route)
     except ValueError as exc:
-        return None, [{"route": route, "ok": False, "error": str(exc)}]
+        return _route_error(route, str(exc))
     provider = config.provider(provider_name)
     if provider is None:
-        return None, [{"route": route, "ok": False, "error": f"unknown provider {provider_name!r}"}]
+        return _route_error(route, f"unknown provider {provider_name!r}")
+
     key, _source = resolve_provider_key(provider, config)
+    attempt = _attempt_base(provider_name, model, route, params)
     if provider.requires_key and not key:
-        attempt = _attempt_base(provider_name, model, route, params)
         attempt.update({"skipped": "no_key", "error": "missing API key"})
         return None, [attempt]
 
-    headers = _request_headers(provider, key)
     body = _request_body(model, messages, params)
-    url = chat_completions_url(provider.base_url)
-    stripped: set[str] = set()
-    retried = False
     started = time.monotonic()
-    while True:
-        attempt = _attempt_base(provider_name, model, route, params)
-        if stripped:
-            attempt["retried_without"] = sorted(stripped)
-        try:
-            status, payload = transport.post_json(url, body, headers, params.timeout)
-        except (http.client.HTTPException, OSError, ValueError) as exc:
-            attempt["error"] = f"network: {type(exc).__name__}: {exc}"
-            attempt["latency_ms"] = int((time.monotonic() - started) * 1000)
-            return None, [attempt]
-        if status >= 400:
-            attempt["status"] = status
-            attempt["error"] = _error_text(status, payload)
-            strippable = [name for name in ("response_format", "reasoning_effort") if name in body]
-            if status == 400 and not retried and strippable:
-                retried = True
-                for name in strippable:
-                    body.pop(name, None)
-                    stripped.add(name)
-                continue
-            attempt["latency_ms"] = int((time.monotonic() - started) * 1000)
-            return None, [attempt]
+    try:
+        status, payload, stripped = _post_stripping_features(
+            transport,
+            chat_completions_url(provider.base_url),
+            body,
+            _request_headers(provider, key),
+            params.timeout,
+        )
+    except (http.client.HTTPException, OSError, ValueError) as exc:
+        attempt["error"] = f"network: {type(exc).__name__}: {exc}"
+        attempt["latency_ms"] = _elapsed_ms(started)
+        return None, [attempt]
 
-        text = _extract_text(payload).strip()
-        usage = payload.get("usage") or {}
-        prompt_tokens = _as_int(usage.get("prompt_tokens"))
-        completion_tokens = _as_int(usage.get("completion_tokens"))
-        latency = int((time.monotonic() - started) * 1000)
-        if not text:
-            attempt.update({"status": status, "error": "empty text", "latency_ms": latency})
-            return None, [attempt]
-        attempt.update({
+    if stripped:
+        attempt["retried_without"] = sorted(stripped)
+    if status >= 400:
+        attempt.update(
+            {
+                "status": status,
+                "error": _error_text(status, payload),
+                "latency_ms": _elapsed_ms(started),
+            }
+        )
+        return None, [attempt]
+
+    return _success_result(provider_name, model, status, payload, attempt, started, config)
+
+
+def _success_result(
+    provider: str,
+    model: str,
+    status: int,
+    payload: Mapping[str, Any],
+    attempt: dict[str, Any],
+    started: float,
+    config: Config,
+) -> tuple[CallResult | None, list[dict[str, Any]]]:
+    text = _extract_text(payload).strip()
+    usage = payload.get("usage") or {}
+    prompt_tokens = as_int(usage.get("prompt_tokens"))
+    completion_tokens = as_int(usage.get("completion_tokens"))
+    latency = _elapsed_ms(started)
+    if not text:
+        attempt.update({"status": status, "error": "empty text", "latency_ms": latency})
+        return None, [attempt]
+    attempt.update(
+        {
             "ok": True,
             "status": status,
             "latency_ms": latency,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
-        })
-        result = CallResult(
-            text=text,
-            provider=provider_name,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            cost_usd=estimate_cost_usd(
-                provider_name, model, prompt_tokens, completion_tokens, config
-            ),
-            latency_ms=latency,
-            attempts=(attempt,),
-        )
-        return result, [attempt]
+        }
+    )
+    result = CallResult(
+        text=text,
+        provider=provider,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cost_usd=estimate_cost_usd(provider, model, prompt_tokens, completion_tokens, config),
+        latency_ms=latency,
+        attempts=(attempt,),
+    )
+    return result, [attempt]
 
 
 def call_role(
@@ -275,14 +312,5 @@ def call_role(
         result, route_attempts = _attempt_route(route, messages, params, cfg, client)
         attempts.extend(route_attempts)
         if result is not None:
-            return CallResult(
-                text=result.text,
-                provider=result.provider,
-                model=result.model,
-                prompt_tokens=result.prompt_tokens,
-                completion_tokens=result.completion_tokens,
-                cost_usd=result.cost_usd,
-                latency_ms=result.latency_ms,
-                attempts=tuple(attempts),
-            )
+            return replace(result, attempts=tuple(attempts))
     raise RoleCallError(role, attempts)

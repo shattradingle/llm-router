@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .fileio import expand_path, read_json
+
 APP_NAME = "llm-router"
 CONFIG_ENV = "LLM_ROUTER_CONFIG"
 USAGE_ENV = "LLM_ROUTER_USAGE_LOG"
@@ -18,9 +20,13 @@ FREELLM_URL_ENV = "FREELLM_BASE_URL"
 DEFAULT_TIMEOUT = 45.0
 
 
-def _xdg(env_name: str, fallback: str) -> Path:
+def _env_path(env_name: str, default: Path) -> Path:
     raw = (os.environ.get(env_name) or "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / fallback
+    return expand_path(raw) if raw else default
+
+
+def _xdg(env_name: str, fallback: str) -> Path:
+    return _env_path(env_name, Path.home() / fallback)
 
 
 def config_dir() -> Path:
@@ -31,11 +37,6 @@ def config_dir() -> Path:
 def data_dir() -> Path:
     """Directory holding the usage log."""
     return _xdg("XDG_DATA_HOME", ".local/share") / APP_NAME
-
-
-def _env_path(env_name: str, default: Path) -> Path:
-    raw = (os.environ.get(env_name) or "").strip()
-    return Path(raw).expanduser() if raw else default
 
 
 def config_path() -> Path:
@@ -146,8 +147,7 @@ class Provider:
             if len(values) >= 2:
                 models[str(model)] = (float(values[0]), float(values[1]))
         key_files = tuple(
-            str(Path(item).expanduser() if str(item).startswith("~") else base_dir / item)
-            for item in (payload.get("key_files") or [])
+            str(expand_path(item, base=base_dir)) for item in (payload.get("key_files") or [])
         )
         return cls(
             name=name,
@@ -176,10 +176,7 @@ class Config:
 
 
 def _read_json(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    payload = read_json(path)
     return payload if isinstance(payload, dict) else {}
 
 
@@ -212,13 +209,13 @@ def _build_config(raw: Mapping[str, Any], path: Path) -> Config:
 
 def load_config(path: Path | None = None) -> Config:
     """Load config.json merged over built-in defaults. Missing file means defaults."""
-    cfg_path = Path(path).expanduser() if path else config_path()
+    cfg_path = expand_path(path) if path else config_path()
     return _build_config(_read_json(cfg_path), cfg_path)
 
 
 def write_default_config(path: Path | None = None, *, overwrite: bool = False) -> bool:
     """Write the built-in defaults; return False when the file already exists."""
-    cfg_path = Path(path).expanduser() if path else config_path()
+    cfg_path = expand_path(path) if path else config_path()
     if cfg_path.exists() and not overwrite:
         return False
     cfg_path.parent.mkdir(parents=True, exist_ok=True)

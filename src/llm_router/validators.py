@@ -45,6 +45,10 @@ def format_prompt(template: str, item: Mapping[str, Any]) -> str:
     return FIELD_RE.sub(replace, template)
 
 
+def _fail(reason: str, parsed: object, cleaned: str) -> ValidationResult:
+    return ValidationResult(False, parsed, reason, cleaned)
+
+
 def _non_empty(value: Any) -> bool:
     if value is None:
         return False
@@ -55,8 +59,7 @@ def _non_empty(value: Any) -> bool:
     return True
 
 
-def _run_validator(command: str, item: Mapping[str, Any], parsed: object,
-                    raw: str) -> str:
+def _run_validator(command: str, item: Mapping[str, Any], parsed: object, raw: str) -> str:
     payload = json.dumps({"item": item, "output": parsed, "raw": raw})
     try:
         proc = subprocess.run(
@@ -91,29 +94,25 @@ def validate_reply(
         try:
             parsed = json.loads(cleaned)
         except ValueError as exc:
-            return ValidationResult(False, None, f"invalid JSON: {exc}", cleaned)
+            return _fail(f"invalid JSON: {exc}", None, cleaned)
 
     if require_keys:
         if not isinstance(parsed, dict):
-            reason = "invalid JSON: expected an object with required keys"
-            return ValidationResult(False, None, reason, cleaned)
+            return _fail("invalid JSON: expected an object with required keys", None, cleaned)
         missing = [key for key in require_keys if key not in parsed or not _non_empty(parsed[key])]
         if missing:
-            reason = "missing/empty required key(s): " + ", ".join(missing)
-            return ValidationResult(False, parsed, reason, cleaned)
+            return _fail("missing/empty required key(s): " + ", ".join(missing), parsed, cleaned)
 
     length = len(cleaned)
     if min_chars and length < min_chars:
-        return ValidationResult(False, parsed, f"response too short: {length} < {min_chars} chars",
-                                cleaned)
+        return _fail(f"response too short: {length} < {min_chars} chars", parsed, cleaned)
     if max_chars is not None and length > max_chars:
-        return ValidationResult(False, parsed, f"response too long: {length} > {max_chars} chars",
-                                cleaned)
+        return _fail(f"response too long: {length} > {max_chars} chars", parsed, cleaned)
 
     if validator_cmd:
         reason = _run_validator(validator_cmd, item or {}, parsed, text)
         if reason:
-            return ValidationResult(False, parsed, reason, cleaned)
+            return _fail(reason, parsed, cleaned)
 
     return ValidationResult(True, parsed, "", cleaned)
 

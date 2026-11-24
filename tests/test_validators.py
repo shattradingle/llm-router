@@ -35,8 +35,9 @@ def test_valid_json_with_required_keys() -> None:
 
 
 def test_empty_required_values_are_rejected_together() -> None:
-    result = validate_reply('{"title": "", "tags": []}', json_mode=True,
-                            require_keys=["title", "tags"])
+    result = validate_reply(
+        '{"title": "", "tags": []}', json_mode=True, require_keys=["title", "tags"]
+    )
     assert result.ok is False
     assert "title" in result.reason and "tags" in result.reason
 

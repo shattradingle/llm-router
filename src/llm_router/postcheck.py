@@ -13,9 +13,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-CODE_EXTS = {
-    ".py", ".sh", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".c", ".cpp", ".kt", ".java"
-}
+from .fileio import read_json
+
+CODE_EXTS = {".py", ".sh", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".c", ".cpp", ".kt", ".java"}
 EXEMPT_DIRS = {"tests", "test", "dist", "build", "node_modules"}
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 MAX_FILE_ENV = "POSTCHECK_MAX_FILE_LINES"
@@ -194,10 +194,8 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
 def _load_before(path: str | None) -> dict[str, Any] | None:
     if not path:
         return None
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return None
+    data = read_json(path)
+    return data if isinstance(data, dict) else None
 
 
 def cmd_check(args: argparse.Namespace) -> int:

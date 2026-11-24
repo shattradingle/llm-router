@@ -30,9 +30,7 @@ def test_defaults_without_a_file() -> None:
     assert cfg.providers["openrouter"].requires_key is True
 
 
-def test_xdg_paths_follow_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_xdg_paths_follow_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_home = tmp_path / "cfg"
     data_home = tmp_path / "data"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
@@ -42,9 +40,7 @@ def test_xdg_paths_follow_the_environment(
     assert data_dir() == data_home / "llm-router"
 
 
-def test_explicit_environment_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_explicit_environment_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     custom = tmp_path / "custom.json"
     log = tmp_path / "usage.jsonl"
     monkeypatch.setenv("LLM_ROUTER_CONFIG", str(custom))
@@ -120,8 +116,6 @@ def test_provider_status_never_needs_a_key_for_local_pool() -> None:
 
 
 @pytest.mark.parametrize("bad", ["", "   "])
-def test_empty_override_values_are_ignored(
-    bad: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_empty_override_values_are_ignored(bad: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_ROUTER_CONFIG", bad)
     assert config_path().name == "config.json"

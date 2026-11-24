@@ -10,6 +10,7 @@ from threading import Event, Lock
 from typing import Any
 
 from . import checkpoint
+from ._coerce import as_float
 
 
 @dataclass
@@ -58,10 +59,11 @@ class RunState:
         self.stats = Stats()
         self.aborted: str | None = None
         self.batch_escalated = False
+        self._writer = checkpoint.CheckpointWriter(output_path)
 
     def account(self, amount: float) -> None:
         with self.lock:
-            self.stats.cost_usd = round(self.stats.cost_usd + float(amount or 0.0), 8)
+            self.stats.cost_usd = round(self.stats.cost_usd + as_float(amount, minimum=None), 8)
 
     def spend_reached(self) -> bool:
         with self.lock:
@@ -103,14 +105,18 @@ class RunState:
             return False
 
     def append(self, row: Mapping[str, Any]) -> dict[str, Any]:
-        with self.lock:
-            checkpoint.append_row(self.output_path, row)
+        self._writer.append(row)
         return dict(row)
 
+    def close(self) -> None:
+        """Flush and close the checkpoint handle; safe to call twice."""
+        self._writer.close()
+
     def summary(self, total: int, started: float) -> dict[str, Any]:
-        exit_code = {"pilot": 3, "max_usd": 4}.get(self.aborted or "", 0)
         with self.lock:
             stats = Stats(**vars(self.stats))
+            aborted = self.aborted
+        exit_code = {"pilot": 3, "max_usd": 4}.get(aborted or "", 0)
         return {
             "total": total,
             "processed": stats.processed,
@@ -119,26 +125,16 @@ class RunState:
             "failed": stats.failed,
             "cost_usd": round(stats.cost_usd, 8),
             "dur_s": round(time.time() - started, 3),
-            "aborted": self.aborted,
+            "aborted": aborted,
             "batch_escalated": self.batch_escalated,
             "exit_code": exit_code,
         }
 
     def write_telemetry(self, summary: Mapping[str, Any]) -> None:
-        checkpoint.write_telemetry(
-            self.usage_path,
-            {
-                "ts": int(time.time()),
-                "event": "bulk_run",
-                "total": summary["total"],
-                "ok_free": summary["ok_free"],
-                "ok_fallback": summary["ok_fallback"],
-                "failed": summary["failed"],
-                "cost_usd": summary["cost_usd"],
-                "dur_s": summary["dur_s"],
-                "aborted": summary["aborted"],
-            },
-        )
+        fields = ("total", "ok_free", "ok_fallback", "failed", "cost_usd", "dur_s", "aborted")
+        event = {"ts": int(time.time()), "event": "bulk_run"}
+        event.update({name: summary[name] for name in fields})
+        checkpoint.write_telemetry(self.usage_path, event)
 
     def report(self, summary: Mapping[str, Any]) -> None:
         print(

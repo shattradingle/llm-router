@@ -9,12 +9,12 @@ import json
 import mimetypes
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 from . import quota
 from .bulk import run_bulk
 from .config import Config, config_path, load_config, write_default_config
+from .fileio import expand_path
 from .keys import provider_status
 from .roles import RoleCallError, call_role
 
@@ -25,7 +25,7 @@ def _split_keys(raw: str) -> list[str]:
 
 def _read_image(raw_path: str) -> str:
     """Read an image as a data URI, downscaling large files when Pillow is present."""
-    path = Path(raw_path).expanduser().resolve()
+    path = expand_path(raw_path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"image not found: {raw_path}")
     data = path.read_bytes()
@@ -128,56 +128,50 @@ def main_role(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+BULK_ARGS: tuple[tuple[tuple[str, ...], dict[str, Any]], ...] = (
+    (("--in",), {"dest": "input_path", "required": True}),
+    (("--out",), {"dest": "output_path", "required": True}),
+    (("--prompt",), {}),
+    (("--prompt-file",), {}),
+    (("--system",), {}),
+    (("--json",), {"action": "store_true", "dest": "json_mode"}),
+    (("--require-keys",), {"default": ""}),
+    (("--min-chars",), {"type": int, "default": 0}),
+    (("--max-chars",), {"type": int, "default": None}),
+    (("--validator-cmd",), {}),
+    (("--pilot",), {"type": int, "default": 5}),
+    (("--pilot-max-fail",), {"type": float, "default": 0.50}),
+    (("--primary-role",), {"default": "bulk-free"}),
+    (("--fallback-role",), {"default": "bulk-fallback"}),
+    (("--free-retries",), {"type": int, "default": 2}),
+    (("--escalate-rate",), {"type": float, "default": 0.20}),
+    (("--no-batch-escalate",), {"action": "store_true"}),
+    (("--max-usd",), {"type": float, "default": 1.00}),
+    (("--workers",), {"type": int, "default": 4}),
+    (("--simulate-bad-free",), {"action": "store_true"}),
+)
+
+
 def _bulk_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="llm-bulk", description="Validated bulk runner")
-    parser.add_argument("--in", dest="input_path", required=True)
-    parser.add_argument("--out", dest="output_path", required=True)
-    parser.add_argument("--prompt", default=None)
-    parser.add_argument("--prompt-file", default=None)
-    parser.add_argument("--system", default=None)
-    parser.add_argument("--json", action="store_true", dest="json_mode")
-    parser.add_argument("--require-keys", default="")
-    parser.add_argument("--min-chars", type=int, default=0)
-    parser.add_argument("--max-chars", type=int, default=None)
-    parser.add_argument("--validator-cmd", default=None)
-    parser.add_argument("--pilot", type=int, default=5)
-    parser.add_argument("--pilot-max-fail", type=float, default=0.50)
-    parser.add_argument("--primary-role", default="bulk-free")
-    parser.add_argument("--fallback-role", default="bulk-fallback")
-    parser.add_argument("--free-retries", type=int, default=2)
-    parser.add_argument("--escalate-rate", type=float, default=0.20)
-    parser.add_argument("--no-batch-escalate", action="store_true")
-    parser.add_argument("--max-usd", type=float, default=1.00)
-    parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--simulate-bad-free", action="store_true")
+    for flags, options in BULK_ARGS:
+        parser.add_argument(*flags, **options)
     return parser
+
+
+def _bulk_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+    """Translate parsed flags into ``run_bulk`` keyword arguments."""
+    values = vars(args).copy()
+    values.pop("no_batch_escalate", None)
+    values["batch_escalate"] = not args.no_batch_escalate
+    values["require_keys"] = _split_keys(args.require_keys)
+    return values
 
 
 def main_bulk(argv: Sequence[str] | None = None) -> int:
     args = _bulk_parser().parse_args(list(argv) if argv is not None else None)
     try:
-        summary = run_bulk(
-            input_path=args.input_path,
-            output_path=args.output_path,
-            prompt=args.prompt,
-            prompt_file=args.prompt_file,
-            system=args.system,
-            json_mode=args.json_mode,
-            require_keys=_split_keys(args.require_keys),
-            min_chars=args.min_chars,
-            max_chars=args.max_chars,
-            validator_cmd=args.validator_cmd,
-            pilot=args.pilot,
-            pilot_max_fail=args.pilot_max_fail,
-            primary_role=args.primary_role,
-            fallback_role=args.fallback_role,
-            free_retries=args.free_retries,
-            escalate_rate=args.escalate_rate,
-            batch_escalate=not args.no_batch_escalate,
-            max_usd=args.max_usd,
-            workers=args.workers,
-            simulate_bad_free=args.simulate_bad_free,
-        )
+        summary = run_bulk(**_bulk_kwargs(args))
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -10,7 +10,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ._coerce import as_float, as_int
 from .config import Config, usage_log_path
+from .fileio import expand_path, read_json_rows
 from .keys import ProviderStatus, provider_status
 
 WINDOWS: tuple[tuple[str, int], ...] = (
@@ -47,42 +49,7 @@ class UsageReport:
 
 def load_usage(path: Path) -> list[dict[str, Any]]:
     """Read telemetry rows, skipping blank and malformed lines."""
-    try:
-        text = Path(path).read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
-
-
-def _timestamp(row: Mapping[str, Any]) -> float:
-    try:
-        return float(row.get("ts") or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _cost(row: Mapping[str, Any]) -> float:
-    try:
-        return max(0.0, float(row.get("cost_usd") or 0.0))
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _integer(row: Mapping[str, Any], key: str) -> int:
-    try:
-        return max(0, int(row.get(key) or 0))
-    except (TypeError, ValueError):
-        return 0
+    return read_json_rows(path)
 
 
 def summarize_window(label: str, rows: Sequence[Mapping[str, Any]]) -> WindowSummary:
@@ -96,13 +63,13 @@ def summarize_window(label: str, rows: Sequence[Mapping[str, Any]]) -> WindowSum
             calls += 1
         if event == "bulk_run":
             bulk_runs += 1
-            ok_free += _integer(row, "ok_free")
-            ok_fallback += _integer(row, "ok_fallback")
-            failed += _integer(row, "failed")
+            ok_free += as_int(row.get("ok_free"))
+            ok_fallback += as_int(row.get("ok_fallback"))
+            failed += as_int(row.get("failed"))
         model = str(row.get("model") or "")
         if model:
             counts[model] = counts.get(model, 0) + 1
-        cost += _cost(row)
+        cost += as_float(row.get("cost_usd"))
     return WindowSummary(
         label=label,
         events=len(rows),
@@ -125,8 +92,9 @@ def summarize(
 ) -> UsageReport:
     """Bucket rows into the standard windows and attach provider readiness."""
     moment = time.time() if now is None else float(now)
+    stamped = [(as_float(row.get("ts"), minimum=None), row) for row in rows]
     windows = tuple(
-        summarize_window(label, [r for r in rows if _timestamp(r) >= moment - seconds])
+        summarize_window(label, [r for stamp, r in stamped if stamp >= moment - seconds])
         for label, seconds in WINDOWS
     )
     statuses = tuple(provider_status(config).values())
@@ -170,7 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
-    path = Path(args.usage_log).expanduser() if args.usage_log else usage_log_path()
+    path = expand_path(args.usage_log) if args.usage_log else usage_log_path()
     report = summarize(load_usage(path), now=args.now, path=path)
     if args.as_json:
         print(json.dumps(report.to_dict(), indent=2))

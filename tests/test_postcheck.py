@@ -16,8 +16,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
-            "git", "-C", str(root),
-            "-c", "user.email=t@example.com", "-c", "user.name=t",
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
             *args,
         ],
         check=False,
@@ -93,8 +98,7 @@ def test_clean_edit_passes_with_tests(tmp_path: Path) -> None:
         {
             "main.py": "def add(a, b):\n    return a + b\n",
             "test_add.py": (
-                "from main import add\n\n\n"
-                "def test_add():\n    assert add(1, 2) == 3\n"
+                "from main import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
             ),
         },
     )

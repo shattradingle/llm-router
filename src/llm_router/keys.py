@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Config, Provider, keys_file_path, load_config
+from .fileio import read_text
 
 
 @dataclass(frozen=True)
@@ -24,11 +25,7 @@ class ProviderStatus:
 def parse_env_file(path: Path) -> dict[str, str]:
     """Parse KEY=VALUE lines; values are returned but never logged."""
     values: dict[str, str] = {}
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return values
-    for raw in text.splitlines():
+    for raw in read_text(path, errors="ignore").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -41,10 +38,7 @@ def parse_env_file(path: Path) -> dict[str, str]:
 
 
 def read_key_file(path: str) -> str:
-    try:
-        return Path(path).read_text(encoding="utf-8", errors="ignore").strip()
-    except OSError:
-        return ""
+    return read_text(path, errors="ignore").strip()
 
 
 def resolve_provider_key(provider: Provider, config: Config | None = None) -> tuple[str, str]:

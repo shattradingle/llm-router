@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -77,6 +78,23 @@ def test_error_status_is_returned_not_raised(server) -> None:
 def test_bad_url_is_rejected() -> None:
     with pytest.raises(ValueError, match="unsupported URL"):
         PooledTransport().post_json("ftp://example/x", {}, {}, 1)
+
+
+def test_close_releases_pools_created_by_worker_threads(server) -> None:
+    transport = PooledTransport()
+    url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+    barrier = threading.Barrier(2)
+
+    def hit(_: int) -> tuple[int, dict[str, Any]]:
+        barrier.wait()
+        return transport.post_json(url, {"n": 1}, {"Content-Type": "application/json"}, 5)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(hit, range(2)))
+
+    assert len(transport._pools) == 2
+    transport.close()
+    assert transport._pools == []
 
 
 def test_decode_body_handles_non_object_and_non_json() -> None:

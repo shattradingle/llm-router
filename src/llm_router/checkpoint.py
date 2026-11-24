@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from threading import Lock
+from typing import Any, TextIO
+
+from .fileio import JsonlError, append_jsonl, encode_row, read_json_rows
 
 
 class InputError(ValueError):
@@ -15,62 +17,68 @@ class InputError(ValueError):
 
 def load_items(path: Path) -> list[dict[str, Any]]:
     """Read one JSON object per line; scalars are wrapped as ``{"value": ...}``."""
-    items: list[dict[str, Any]] = []
     try:
-        handle = path.open("r", encoding="utf-8")
+        return read_json_rows(path, strict=True, wrap_scalars=True)
+    except JsonlError as exc:
+        raise InputError(str(exc)) from exc
     except OSError as exc:
         raise InputError(f"cannot read input {path}: {exc}") from exc
-    with handle:
-        for index, raw in enumerate(handle, start=1):
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                value = json.loads(line)
-            except ValueError as exc:
-                raise InputError(f"bad JSONL at line {index}: {exc}") from exc
-            items.append(value if isinstance(value, dict) else {"value": value})
-    return items
 
 
 def load_done_ids(path: Path) -> set[str]:
     """Ids already checkpointed with ``status == "ok"``."""
-    done: set[str] = set()
-    if not path.exists():
-        return done
-    try:
-        with path.open("r", encoding="utf-8", errors="ignore") as handle:
-            for raw in handle:
-                line = raw.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict) and row.get("status") == "ok":
-                    done.add(str(row.get("id")))
-    except OSError:
-        return set()
-    return done
+    return {str(row.get("id")) for row in read_json_rows(path) if row.get("status") == "ok"}
+
+
+class CheckpointWriter:
+    """Append-only JSONL sink that keeps one handle open for the whole run.
+
+    Every append is flushed and fsynced under a lock, so a crash cannot leave a
+    half-written row and concurrent workers cannot interleave lines.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self._lock = Lock()
+        self._handle: TextIO | None = None
+
+    def _open(self) -> TextIO:
+        if self._handle is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._handle = self.path.open("a", encoding="utf-8")
+        return self._handle
+
+    def append(self, row: Mapping[str, Any]) -> None:
+        line = encode_row(row)
+        with self._lock:
+            handle = self._open()
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def close(self) -> None:
+        with self._lock:
+            if self._handle is not None:
+                self._handle.close()
+                self._handle = None
+
+    def __enter__(self) -> CheckpointWriter:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
 
 def append_row(path: Path, row: Mapping[str, Any]) -> None:
     """Append one compact JSON object and flush it to disk."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(dict(row), ensure_ascii=False, separators=(",", ":")) + "\n"
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(line)
-        handle.flush()
-        os.fsync(handle.fileno())
+    with CheckpointWriter(path) as writer:
+        writer.append(row)
 
 
 def write_telemetry(path: Path, event: Mapping[str, Any]) -> bool:
     """Best-effort one-line telemetry append; returns False on OS failure."""
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(dict(event), separators=(",", ":")) + "\n")
+        append_jsonl(path, event)
     except OSError:
         return False
     return True

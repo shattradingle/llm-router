@@ -232,8 +232,14 @@ def test_prompt_file_is_read_once(tmp_path: Path) -> None:
         seen.append(messages[-1]["content"])
         return call_result("ok")
 
-    run(tmp_path, prompt=None, prompt_file=template, json_mode=False,
-        require_keys=[], call_fn=call_fn)
+    run(
+        tmp_path,
+        prompt=None,
+        prompt_file=template,
+        json_mode=False,
+        require_keys=[],
+        call_fn=call_fn,
+    )
     assert seen == ["number 7"]
 
 

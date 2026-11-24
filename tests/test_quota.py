@@ -80,9 +80,7 @@ def test_format_report_has_one_line_per_window() -> None:
 def test_cli_emits_json(tmp_path: Path, capsys) -> None:
     path = tmp_path / "usage.jsonl"
     path.write_text("\n".join(json.dumps(row) for row in sample_rows()) + "\n")
-    code = quota.main(
-        ["--usage-log", str(path), "--now", str(NOW), "--json"]
-    )
+    code = quota.main(["--usage-log", str(path), "--now", str(NOW), "--json"])
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["rows"] == 4
