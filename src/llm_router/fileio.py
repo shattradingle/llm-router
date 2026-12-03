@@ -41,6 +41,33 @@ def read_json(path: str | Path) -> Any | None:
         return None
 
 
+def _parse_jsonl_line(
+    raw: str, number: int, *, strict: bool, wrap_scalars: bool
+) -> dict[str, Any] | None:
+    """Parse one stripped JSONL line into a dict, or None if skipped."""
+    line = raw.strip()
+    if not line:
+        return None
+    try:
+        value = json.loads(line)
+    except ValueError as exc:
+        if strict:
+            raise JsonlError(number, str(exc)) from exc
+        return None
+    if isinstance(value, dict):
+        return value
+    return {"value": value} if wrap_scalars else None
+
+
+def _yield_parsed_lines(
+    handle: Iterator[str], *, strict: bool, wrap_scalars: bool
+) -> Iterator[dict[str, Any]]:
+    for number, raw in enumerate(handle, start=1):
+        parsed = _parse_jsonl_line(raw, number, strict=strict, wrap_scalars=wrap_scalars)
+        if parsed is not None:
+            yield parsed
+
+
 def iter_json_rows(
     path: str | Path, *, strict: bool = False, wrap_scalars: bool = False
 ) -> Iterator[dict[str, Any]]:
@@ -52,20 +79,7 @@ def iter_json_rows(
     """
     try:
         with Path(path).open("r", encoding="utf-8", errors="ignore") as handle:
-            for number, raw in enumerate(handle, start=1):
-                line = raw.strip()
-                if not line:
-                    continue
-                try:
-                    value = json.loads(line)
-                except ValueError as exc:
-                    if strict:
-                        raise JsonlError(number, str(exc)) from exc
-                    continue
-                if isinstance(value, dict):
-                    yield value
-                elif wrap_scalars:
-                    yield {"value": value}
+            yield from _yield_parsed_lines(handle, strict=strict, wrap_scalars=wrap_scalars)
     except OSError:
         if strict:
             raise

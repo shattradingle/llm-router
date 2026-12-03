@@ -5,7 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
@@ -16,9 +16,10 @@ Pool = dict[tuple[str, str], tuple[Connection, float]]
 class Transport(Protocol):
     """Anything that can POST JSON and return ``(status, decoded_body)``."""
 
-    def post_json(
-        self, url: str, payload: Mapping[str, Any], headers: Mapping[str, str], timeout: float
-    ) -> tuple[int, dict[str, Any]]: ...
+    post_json: Callable[
+        [str, Mapping[str, Any], Mapping[str, str], float],
+        tuple[int, dict[str, Any]],
+    ]
 
 
 def decode_body(raw: bytes) -> dict[str, Any]:

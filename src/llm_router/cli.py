@@ -43,7 +43,8 @@ def _read_image(raw_path: str) -> str:
                 data = buffer.getvalue()
                 mime = "image/jpeg"
         except ImportError:
-            pass
+            # Pillow is optional; keep the original uncompressed image bytes.
+            data = data
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
