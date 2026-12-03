@@ -1,4 +1,8 @@
-"""Offline throughput, checkpoint-resume and pilot-gate benchmark for llm-router."""
+"""In-memory stub-transport overhead benchmark for llm-router.
+
+Measures thread-pool dispatch, reply validation, fsynced JSONL checkpointing,
+resume skipping, and pilot-gate abort overhead without network or LLM latency.
+"""
 
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ def _make_stub(counter: list[int], lock: threading.Lock, *, fail: bool = False):
 
 def main() -> None:
     n_items = 500
+    print("# Runner overhead benchmark (in-memory stub transport, no network/LLM I/O)")
     with tempfile.TemporaryDirectory() as raw_dir:
         tmp = Path(raw_dir)
         in_path = tmp / "in.jsonl"
@@ -63,13 +68,12 @@ def main() -> None:
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         ok = summary["ok_free"] + summary["ok_fallback"]
-        rps = int(ok / (elapsed_ms / 1000.0)) if elapsed_ms > 0 else 0
+        per_row_ms = elapsed_ms / ok if ok else 0.0
         print(
-            f"bulk_pool_500     | ok:{ok}/{n_items} | "
-            f"{elapsed_ms:6.1f} ms | {rps:7,} items/s | calls:{calls[0]}"
+            f"stub_pool_fsync_500 | ok:{ok}/{n_items} | "
+            f"{elapsed_ms:6.1f} ms ({per_row_ms:.3f} ms/row) | calls:{calls[0]}"
         )
 
-        # Crash-resume: rerunning against committed JSONL makes 0 redundant LLM calls.
         resume_calls = [0]
         t1 = time.perf_counter()
         resumed = run_bulk(
@@ -85,11 +89,10 @@ def main() -> None:
         )
         resume_ms = (time.perf_counter() - t1) * 1000.0
         print(
-            f"resume_skip_500   | processed:{resumed['processed']}/{n_items} | "
+            f"resume_skip_500     | processed:{resumed['processed']}/{n_items} | "
             f"{resume_ms:6.1f} ms | redundant_calls:{resume_calls[0]}"
         )
 
-        # Pilot gate: broken provider halts after pilot without running remaining 495 items.
         bad_calls = [0]
         bad_out = tmp / "bad.jsonl"
         bad_summary = run_bulk(
@@ -106,7 +109,7 @@ def main() -> None:
             usage_log=tmp / "usage_bad.jsonl",
         )
         print(
-            f"pilot_gate_abort  | aborted:{bad_summary['aborted']} "
+            f"pilot_gate_abort    | aborted:{bad_summary['aborted']} "
             f"(exit {bad_summary['exit_code']}) | "
             f"calls_before_halt:{bad_calls[0]}/{n_items}"
         )
