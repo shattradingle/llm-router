@@ -58,18 +58,18 @@ def _configure(port: int) -> None:
     write_config(
         {
             "providers": {
-                "freellmapi": {
+                "ollama": {
                     "base_url": base,
                     "env_keys": [],
                     "key_files": [],
                     "requires_key": False,
-                    "models": {"auto": [0.0, 0.0]},
+                    "models": {"qwen2.5:7b": [0.0, 0.0]},
                 }
             },
             "roles": {
-                "bulk-free": ["freellmapi/auto"],
-                "bulk-fallback": ["freellmapi/auto"],
-                "fast": ["freellmapi/auto"],
+                "bulk-free": ["ollama/qwen2.5:7b"],
+                "bulk-fallback": ["ollama/qwen2.5:7b"],
+                "fast": ["ollama/qwen2.5:7b"],
             },
         }
     )
@@ -94,7 +94,7 @@ def test_bulk_runs_against_a_real_endpoint(server, tmp_path: Path) -> None:
     assert summary["ok_free"] == 2
     rows = [json.loads(line) for line in (tmp_path / "out.jsonl").read_text().splitlines()]
     assert [row["output"]["score"] for row in rows] == [9, 9]
-    assert all(row["provider"] == "freellmapi" for row in rows)
+    assert all(row["provider"] == "ollama" for row in rows)
     assert [body["messages"][-1]["content"] for body in _Handler.bodies] == ["Rate 1", "Rate 2"]
 
 
@@ -103,4 +103,4 @@ def test_role_cli_calls_the_configured_endpoint(server, capsys) -> None:
     assert cli.main_role(["call", "--role", "fast", "--prompt", "hello"]) == 0
     out, err = capsys.readouterr()
     assert '{"title": "ok", "score": 9}' in out
-    assert "freellmapi/auto" in err
+    assert "ollama/qwen2.5:7b" in err

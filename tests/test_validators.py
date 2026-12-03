@@ -1,4 +1,4 @@
-"""Deterministic reply validation and prompt formatting."""
+"""Reply validation and prompt formatting."""
 
 from __future__ import annotations
 

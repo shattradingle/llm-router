@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import call_result
+from conftest import FakeTransport, call_result, chat_payload, config_with
 
 from llm_router.bulk import run_bulk
+from llm_router.roles import call_role
 
 PROMPT = '{"n": {n}}'
 
@@ -180,21 +182,34 @@ def test_batch_escalation_after_ten_primary_failures(tmp_path: Path) -> None:
     assert len(rows[-1]["attempts"]) == 1
 
 
-def test_simulate_bad_free_forces_fallback(tmp_path: Path) -> None:
+def test_bad_primary_transport_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write_jsonl(tmp_path / "items.jsonl", [{"id": "s1", "n": 1}])
-    roles: list[str] = []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    cfg = config_with(
+        **{
+            "bulk-free": ["ollama/qwen2.5:7b"],
+            "bulk-fallback": ["deepseek/deepseek-chat"],
+        }
+    )
 
-    def call_fn(role: str, messages: list[dict[str, Any]], **kwargs: Any):
-        roles.append(role)
-        return call_result('{"ok": true}')
+    def handler(url: str, payload: dict[str, Any], headers: dict[str, str]):
+        if "11434" in url:
+            return 200, chat_payload("not valid json")
+        return 200, chat_payload('{"ok": true}')
 
-    summary = run(tmp_path, simulate_bad_free=True, call_fn=call_fn)
+    transport = FakeTransport(handler)
+    summary = run(
+        tmp_path,
+        free_retries=1,
+        call_fn=partial(call_role, config=cfg, transport=transport),
+    )
 
     assert summary["exit_code"] == 0
-    assert "bulk-free" not in roles
+    assert summary["ok_fallback"] == 1
     row = read_jsonl(tmp_path / "out.jsonl")[0]
     assert row["tier"] == "fallback"
-    assert row["attempts"][0]["provider"] == "simulated"
+    assert row["provider"] == "deepseek"
+    assert [a["provider"] for a in row["attempts"]] == ["ollama", "ollama", "deepseek"]
 
 
 def test_checkpoint_row_shape(tmp_path: Path) -> None:

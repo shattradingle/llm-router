@@ -1,4 +1,4 @@
-"""Deterministic reply validation: fences, JSON shape, bounds, subprocess gate."""
+"""Reply validation: fences, JSON shape, length bounds, and subprocess checks."""
 
 from __future__ import annotations
 

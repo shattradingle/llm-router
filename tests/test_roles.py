@@ -35,15 +35,15 @@ def test_parse_route_splits_once() -> None:
 
 def test_estimate_cost_from_pricing_table() -> None:
     cfg = load_config()
-    assert estimate_cost_usd("freellmapi", "auto", 10**6, 10**6, cfg) == 0.0
+    assert estimate_cost_usd("ollama", "qwen2.5:7b", 10**6, 10**6, cfg) == 0.0
     assert estimate_cost_usd("openrouter", "z-ai/glm-5.3-flash", 10**6, 10**6, cfg) == (
         pytest.approx(0.12)
     )
     assert estimate_cost_usd("openrouter", "z-ai/glm-5.3", 500_000, 500_000, cfg) == (
         pytest.approx(0.735)
     )
-    assert estimate_cost_usd("deepseek", "deepseek-flash", 10**6, 10**6, cfg) == (
-        pytest.approx(1.50)
+    assert estimate_cost_usd("deepseek", "deepseek-chat", 10**6, 10**6, cfg) == (
+        pytest.approx(1.37)
     )
     assert estimate_cost_usd("openrouter", "not/a-model", 10**6, 10**6, cfg) == 0.0
     assert estimate_cost_usd("ghost", "whatever", 10**6, 10**6, cfg) == 0.0
@@ -51,14 +51,14 @@ def test_estimate_cost_from_pricing_table() -> None:
 
 def test_negative_token_counts_are_clamped() -> None:
     cfg = load_config()
-    assert estimate_cost_usd("deepseek", "deepseek-flash", -10, -10, cfg) == 0.0
+    assert estimate_cost_usd("deepseek", "deepseek-chat", -10, -10, cfg) == 0.0
 
 
 def test_skips_unready_provider_and_uses_next_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test-deepseek")
-    cfg = config_with(t=["openrouter/z-ai/glm-5.3-flash", "deepseek/deepseek-flash"])
+    cfg = config_with(t=["openrouter/z-ai/glm-5.3-flash", "deepseek/deepseek-chat"])
     transport = FakeTransport(lambda url, payload, headers: (200, chat_payload("from deepseek")))
 
     result = call_role("t", MESSAGES, config=cfg, transport=transport)
@@ -87,8 +87,8 @@ def test_openrouter_headers_and_cost(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_http_400_strips_json_mode_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FREELLM_API_KEY", "sk-free")
-    cfg = config_with(t=["freellmapi/auto"])
+    monkeypatch.setenv("LLM_ROUTER_LOCAL_API_KEY", "sk-local")
+    cfg = config_with(t=["ollama/qwen2.5:7b"])
     calls: list[dict] = []
 
     def handler(url, payload, headers):
@@ -108,8 +108,8 @@ def test_http_400_strips_json_mode_once(monkeypatch: pytest.MonkeyPatch) -> None
 def test_reasoning_effort_is_sent_and_stripped_on_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("FREELLM_API_KEY", "sk-free")
-    cfg = config_with(t=["freellmapi/auto"])
+    monkeypatch.setenv("LLM_ROUTER_LOCAL_API_KEY", "sk-local")
+    cfg = config_with(t=["ollama/qwen2.5:7b"])
 
     def handler(url, payload, headers):
         if "reasoning_effort" in payload:
@@ -126,7 +126,7 @@ def test_reasoning_effort_is_sent_and_stripped_on_400(
 
 def test_all_routes_fail_raises_with_every_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
-    cfg = config_with(t=["freellmapi/auto", "deepseek/deepseek-flash"])
+    cfg = config_with(t=["ollama/qwen2.5:7b", "deepseek/deepseek-chat"])
     transport = FakeTransport(lambda url, payload, headers: ConnectionResetError("refused"))
 
     with pytest.raises(RoleCallError) as error:
@@ -139,7 +139,7 @@ def test_all_routes_fail_raises_with_every_attempt(monkeypatch: pytest.MonkeyPat
 
 def test_missing_key_is_skipped_without_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    cfg = config_with(t=["deepseek/deepseek-flash"])
+    cfg = config_with(t=["deepseek/deepseek-chat"])
     transport = FakeTransport()
 
     with pytest.raises(RoleCallError) as error:
@@ -165,14 +165,14 @@ def test_list_content_is_flattened() -> None:
         "choices": [{"message": {"content": [{"text": "a"}, {"text": "b"}, "c"]}}],
         "usage": {"prompt_tokens": 1, "completion_tokens": 2},
     }
-    cfg = config_with(t=["freellmapi/auto"])
+    cfg = config_with(t=["ollama/qwen2.5:7b"])
     transport = FakeTransport(lambda *_: (200, payload))
     result = call_role("t", MESSAGES, config=cfg, transport=transport)
     assert result.text == "abc"
 
 
 def test_empty_text_is_an_error() -> None:
-    cfg = config_with(t=["freellmapi/auto"])
+    cfg = config_with(t=["ollama/qwen2.5:7b"])
     transport = FakeTransport(lambda *_: (200, {"choices": []}))
     with pytest.raises(RoleCallError) as error:
         call_role("t", MESSAGES, config=cfg, transport=transport)
@@ -211,9 +211,9 @@ def test_local_provider_not_ready_reason_mentions_file() -> None:
 
 
 def test_transport_error_on_bad_url() -> None:
-    cfg = config_with(t=["freellmapi/auto"])
-    provider = replace(cfg.providers["freellmapi"], base_url="ftp://bad")
-    cfg = replace(cfg, providers={**cfg.providers, "freellmapi": provider})
+    cfg = config_with(t=["ollama/qwen2.5:7b"])
+    provider = replace(cfg.providers["ollama"], base_url="ftp://bad")
+    cfg = replace(cfg, providers={**cfg.providers, "ollama": provider})
     transport = PooledTransport()
     with pytest.raises(RoleCallError) as error:
         call_role("t", MESSAGES, config=cfg, transport=transport)
@@ -226,7 +226,7 @@ def test_usage_values_coerce_from_strings(monkeypatch: pytest.MonkeyPatch) -> No
         "usage": {"prompt_tokens": "5", "completion_tokens": "bad"},
     }
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
-    cfg = config_with(t=["deepseek/deepseek-flash"])
+    cfg = config_with(t=["deepseek/deepseek-chat"])
     transport = FakeTransport(lambda *_: (200, payload))
     result = call_role("t", MESSAGES, config=cfg, transport=transport)
     assert (result.prompt_tokens, result.completion_tokens) == (5, 0)

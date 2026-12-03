@@ -5,21 +5,12 @@ from __future__ import annotations
 import http.client
 import json
 import threading
-from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 Connection = http.client.HTTPConnection
 Pool = dict[tuple[str, str], tuple[Connection, float]]
-
-
-class Transport(Protocol):
-    """Anything that can POST JSON and return ``(status, decoded_body)``."""
-
-    post_json: Callable[
-        [str, Mapping[str, Any], Mapping[str, str], float],
-        tuple[int, dict[str, Any]],
-    ]
 
 
 def decode_body(raw: bytes) -> dict[str, Any]:

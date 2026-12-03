@@ -1,4 +1,4 @@
-"""Role-based LLM routing with deterministic validation and resumable bulk runs."""
+"""Role-based LLM routing with reply validation and resumable bulk runs."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from .keys import ProviderStatus, provider_status
 from .roles import CallResult, RoleCallError, call_role, estimate_cost_usd, parse_route
 from .validators import ValidationResult, format_prompt, strip_fences, validate_reply
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "BulkOptions",

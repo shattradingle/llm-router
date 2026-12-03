@@ -17,8 +17,8 @@ from llm_router.roles import CallResult
 CLEARED_ENV = (
     "OPENROUTER_API_KEY",
     "DEEPSEEK_API_KEY",
-    "FREELLM_API_KEY",
-    "FREELLM_BASE_URL",
+    "LLM_ROUTER_LOCAL_API_KEY",
+    "LLM_ROUTER_LOCAL_URL",
     "LLM_ROUTER_CONFIG",
     "LLM_ROUTER_USAGE_LOG",
     "LLM_ROUTER_KEYS_FILE",

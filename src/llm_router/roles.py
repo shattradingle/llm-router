@@ -11,7 +11,7 @@ from typing import Any
 from ._coerce import as_int
 from .config import DEFAULT_TIMEOUT, Config, Provider, chat_completions_url, load_config
 from .keys import ProviderStatus, provider_status, resolve_provider_key
-from .transport import PooledTransport, Transport
+from .transport import PooledTransport
 
 _DEFAULT_TRANSPORT = PooledTransport()
 _STRIPPABLE_FEATURES = ("response_format", "reasoning_effort")
@@ -100,7 +100,6 @@ class CallParams:
     temperature: float = 0.2
     max_tokens: int = 1024
     reasoning_effort: str | None = None
-    caller: str | None = None
 
 
 def _extract_text(payload: Mapping[str, Any]) -> str:
@@ -128,11 +127,8 @@ def _error_text(status: int, payload: Mapping[str, Any]) -> str:
     return f"HTTP {status}: no content"
 
 
-def _attempt_base(provider: str, model: str, route: str, params: CallParams) -> dict[str, Any]:
-    attempt: dict[str, Any] = {"provider": provider, "model": model, "route": route, "ok": False}
-    if params.caller:
-        attempt["caller"] = params.caller
-    return attempt
+def _attempt_base(provider: str, model: str, route: str) -> dict[str, Any]:
+    return {"provider": provider, "model": model, "route": route, "ok": False}
 
 
 def _request_headers(provider: Provider, key: str) -> dict[str, str]:
@@ -160,7 +156,7 @@ def _request_body(
 
 
 def _post_stripping_features(
-    transport: Transport,
+    transport: Any,
     url: str,
     body: dict[str, Any],
     headers: Mapping[str, str],
@@ -195,7 +191,7 @@ def _attempt_route(
     messages: Sequence[Mapping[str, Any]],
     params: CallParams,
     config: Config,
-    transport: Transport,
+    transport: Any,
 ) -> tuple[CallResult | None, list[dict[str, Any]]]:
     try:
         provider_name, model = parse_route(route)
@@ -206,7 +202,7 @@ def _attempt_route(
         return _route_error(route, f"unknown provider {provider_name!r}")
 
     key, _source = resolve_provider_key(provider, config)
-    attempt = _attempt_base(provider_name, model, route, params)
+    attempt = _attempt_base(provider_name, model, route)
     if provider.requires_key and not key:
         attempt.update({"skipped": "no_key", "error": "missing API key"})
         return None, [attempt]
@@ -290,8 +286,7 @@ def call_role(
     max_tokens: int = 1024,
     reasoning_effort: str | None = None,
     config: Config | None = None,
-    caller: str | None = None,
-    transport: Transport | None = None,
+    transport: Any = None,
 ) -> CallResult:
     """Try each route in ``role``'s chain; raise RoleCallError when all fail."""
     cfg = config or load_config()
@@ -304,7 +299,6 @@ def call_role(
         temperature=temperature,
         max_tokens=max_tokens,
         reasoning_effort=reasoning_effort,
-        caller=caller,
     )
     client = transport or _DEFAULT_TRANSPORT
     attempts: list[dict[str, Any]] = []

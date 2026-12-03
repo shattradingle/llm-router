@@ -26,7 +26,7 @@ def sample_rows() -> list[dict]:
             "ts": NOW - 6 * 3600,
             "event": "call",
             "cost_usd": 0.25,
-            "model": "deepseek-flash",
+            "model": "deepseek-chat",
         },
         {"ts": NOW - 2 * 86400, "event": "bulk_run", "failed": 1, "cost_usd": 1.0},
         {"ts": NOW - 8 * 86400, "event": "call", "cost_usd": 9.0},
@@ -63,7 +63,7 @@ def test_windows_filter_and_aggregate() -> None:
 def test_summary_reports_provider_readiness() -> None:
     report = quota.summarize([], now=NOW, path=Path("/tmp/x"))
     providers = {item.name: item for item in report.providers}
-    assert providers["freellmapi"].ready is True
+    assert providers["ollama"].ready is True
     assert providers["openrouter"].ready is False
 
 

@@ -16,7 +16,7 @@ APP_NAME = "llm-router"
 CONFIG_ENV = "LLM_ROUTER_CONFIG"
 USAGE_ENV = "LLM_ROUTER_USAGE_LOG"
 KEYS_ENV = "LLM_ROUTER_KEYS_FILE"
-FREELLM_URL_ENV = "FREELLM_BASE_URL"
+LOCAL_URL_ENV = "LLM_ROUTER_LOCAL_URL"
 DEFAULT_TIMEOUT = 45.0
 
 
@@ -61,19 +61,16 @@ def chat_completions_url(base_url: str) -> str:
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "providers": {
-        "freellmapi": {
-            "base_url": "http://127.0.0.1:3001/v1",
-            "env_keys": ["FREELLM_API_KEY"],
+        "ollama": {
+            "base_url": "http://127.0.0.1:11434/v1",
+            "env_keys": ["LLM_ROUTER_LOCAL_API_KEY"],
             "key_files": [],
             "headers": {},
             "requires_key": False,
             "models": {
-                "auto": [0.0, 0.0],
-                "qwen3.8-flash": [0.0, 0.0],
-                "deepseek-v4-flash": [0.0, 0.0],
-                "glm-5.3-flash": [0.0, 0.0],
-                "gemini-3.8-flash": [0.0, 0.0],
-                "glm-5.3": [0.0, 0.0],
+                "qwen2.5:7b": [0.0, 0.0],
+                "llama3.2": [0.0, 0.0],
+                "llava": [0.0, 0.0],
             },
         },
         "openrouter": {
@@ -83,7 +80,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "headers": {"HTTP-Referer": "http://localhost", "X-Title": "llm-router"},
             "models": {
                 "z-ai/glm-5.3-flash": [0.04, 0.08],
-                "xiaomi/mimo-v2.6-flash": [0.14, 0.28],
                 "qwen/qwen3.8-flash": [0.15, 0.47],
                 "z-ai/glm-5.3": [0.07, 1.40],
                 "deepseek/deepseek-v4.1-flash": [0.05, 0.20],
@@ -94,34 +90,31 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "env_keys": ["DEEPSEEK_API_KEY"],
             "key_files": ["keys/deepseek.key"],
             "headers": {},
-            "models": {"deepseek-flash": [0.30, 1.20]},
+            "models": {"deepseek-chat": [0.27, 1.10]},
         },
     },
     "roles": {
         "bulk-free": [
-            "freellmapi/auto",
-            "freellmapi/qwen3.8-flash",
-            "freellmapi/deepseek-v4-flash",
+            "ollama/qwen2.5:7b",
+            "ollama/llama3.2",
         ],
         "bulk-fallback": [
             "openrouter/z-ai/glm-5.3-flash",
-            "openrouter/xiaomi/mimo-v2.6-flash",
-            "deepseek/deepseek-flash",
+            "openrouter/deepseek/deepseek-v4.1-flash",
+            "deepseek/deepseek-chat",
         ],
         "vision": [
-            "freellmapi/glm-5.3-flash",
-            "freellmapi/gemini-3.8-flash",
+            "ollama/llava",
             "openrouter/z-ai/glm-5.3-flash",
         ],
         "fast": [
-            "freellmapi/qwen3.8-flash",
-            "freellmapi/gemini-3.8-flash",
+            "ollama/qwen2.5:7b",
             "openrouter/z-ai/glm-5.3-flash",
+            "deepseek/deepseek-chat",
         ],
-        "sec": [
-            "freellmapi/glm-5.3",
+        "reasoning": [
             "openrouter/z-ai/glm-5.3",
-            "deepseek/deepseek-flash",
+            "deepseek/deepseek-chat",
         ],
     },
 }
@@ -191,9 +184,9 @@ def _build_config(raw: Mapping[str, Any], path: Path) -> Config:
     override_roles = raw.get("roles") or {}
     if isinstance(override_roles, dict):
         roles.update({str(k): [str(r) for r in v] for k, v in override_roles.items()})
-    free_url = (os.environ.get(FREELLM_URL_ENV) or "").strip()
-    if free_url and "freellmapi" in merged["providers"]:
-        merged["providers"]["freellmapi"]["base_url"] = free_url
+    local_url = (os.environ.get(LOCAL_URL_ENV) or "").strip()
+    if local_url and "ollama" in merged["providers"]:
+        merged["providers"]["ollama"]["base_url"] = local_url
     base_dir = path.parent
     providers = {
         name: Provider.from_dict(name, payload, base_dir)

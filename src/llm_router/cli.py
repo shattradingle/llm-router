@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib
 import io
 import json
 import mimetypes
@@ -23,6 +24,21 @@ def _split_keys(raw: str) -> list[str]:
     return [part.strip() for part in str(raw or "").split(",") if part.strip()]
 
 
+def _maybe_downscale(data: bytes, mime: str) -> tuple[bytes, str]:
+    if len(data) <= 1_500_000:
+        return data, mime
+    try:
+        image_mod = importlib.import_module("PIL.Image")
+    except ImportError:
+        return data, mime
+    with image_mod.open(io.BytesIO(data)) as image:
+        image = image.convert("RGB")
+        image.thumbnail((1600, 1600))
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=85, optimize=True)
+        return buffer.getvalue(), "image/jpeg"
+
+
 def _read_image(raw_path: str) -> str:
     """Read an image as a data URI, downscaling large files when Pillow is present."""
     path = expand_path(raw_path).resolve()
@@ -31,20 +47,7 @@ def _read_image(raw_path: str) -> str:
     data = path.read_bytes()
     mime, _ = mimetypes.guess_type(str(path))
     mime = mime if (mime and mime.startswith("image/")) else "image/jpeg"
-    if len(data) > 1_500_000:
-        try:
-            from PIL import Image  # type: ignore[import-not-found]
-
-            with Image.open(io.BytesIO(data)) as image:
-                image = image.convert("RGB")
-                image.thumbnail((1600, 1600))
-                buffer = io.BytesIO()
-                image.save(buffer, format="JPEG", quality=85, optimize=True)
-                data = buffer.getvalue()
-                mime = "image/jpeg"
-        except ImportError:
-            # Pillow is optional; keep the original uncompressed image bytes.
-            data = data
+    data, mime = _maybe_downscale(data, mime)
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
@@ -107,7 +110,6 @@ def main_role(argv: Sequence[str] | None = None) -> int:
             json_mode=args.json,
             max_tokens=args.max_tokens,
             config=config,
-            caller="cli",
         )
     except (RoleCallError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -149,7 +151,6 @@ BULK_ARGS: tuple[tuple[tuple[str, ...], dict[str, Any]], ...] = (
     (("--no-batch-escalate",), {"action": "store_true"}),
     (("--max-usd",), {"type": float, "default": 1.00}),
     (("--workers",), {"type": int, "default": 4}),
-    (("--simulate-bad-free",), {"action": "store_true"}),
 )
 
 

@@ -21,7 +21,7 @@ CallFn = Callable[..., Any]
 
 @dataclass
 class BulkOptions:
-    """Every knob of one bulk run."""
+    """Configuration for a bulk run."""
 
     input_path: Path
     output_path: Path
@@ -42,7 +42,6 @@ class BulkOptions:
     batch_escalate: bool = True
     max_usd: float = 1.00
     workers: int = 4
-    simulate_bad_free: bool = False
     usage_log: Path | None = None
 
     @classmethod
@@ -198,18 +197,6 @@ class BulkRunner:
         self, role: str, messages: list[dict[str, Any]], tier: str, number: int
     ) -> dict[str, Any]:
         record: dict[str, Any] = {"stage": tier, "attempt": number, "role": role, "ok": False}
-        if self.options.simulate_bad_free and role == self.options.primary_role:
-            record.update(
-                {
-                    "ok": True,
-                    "provider": "simulated",
-                    "model": "bad-free",
-                    "cost_usd": 0.0,
-                    "latency_ms": 0,
-                    "_text": "SIMULATED GARBAGE - not valid JSON",
-                }
-            )
-            return record
         try:
             result = self._call_fn(
                 role,
@@ -217,7 +204,6 @@ class BulkRunner:
                 json_mode=self.options.json_mode,
                 max_tokens=4096,
                 temperature=0.2,
-                caller="bulk",
             )
         except Exception as exc:  # provider faults must not kill the run
             record["error"] = f"{type(exc).__name__}: {exc}"
