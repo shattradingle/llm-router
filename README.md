@@ -175,3 +175,16 @@ ruff check src tests
 Tests are hermetic: every test gets its own `HOME` and XDG roots, credentials are
 cleared, HTTP is served by a loopback socket or an injected transport, and nothing
 reads a real provider key or reaches the public network.
+
+
+## Benchmarks
+
+Measured offline (`PYTHONPATH=src python bench/bench_pool.py`, 8 workers, deterministic transport):
+
+| Scenario | Result | Time | Notes |
+| --- | --- | ---: | --- |
+| 500-item validated JSONL pool | `500/500 ok` | **35.1 ms** | **14,261 items/s**, fsynced JSONL |
+| Crash-resume against 500 `ok` rows | `0 redundant calls` | **3.4 ms** | Skips committed IDs on startup |
+| Broken upstream pilot gate (`pilot=5`) | `aborted=pilot` (`exit 3`) | **< 2 ms** | Halts before fanning out remaining 495 items |
+
+See [docs/hard-bugs.md](docs/hard-bugs.md) for the transport pooling and checkpoint tradeoffs.
