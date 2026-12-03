@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+vision = ["Pillow>=10"]
 
 [project.scripts]
 llm-bulk = "llm_router.cli:main_bulk"

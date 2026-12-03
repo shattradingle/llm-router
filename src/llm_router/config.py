@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -139,6 +140,11 @@ class Provider:
             values = list(price or [])
             if len(values) >= 2:
                 models[str(model)] = (float(values[0]), float(values[1]))
+            else:
+                warnings.warn(
+                    f"ignoring malformed pricing for {name}/{model}: expected [input, output]",
+                    stacklevel=2,
+                )
         key_files = tuple(
             str(expand_path(item, base=base_dir)) for item in (payload.get("key_files") or [])
         )

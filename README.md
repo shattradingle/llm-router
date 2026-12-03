@@ -146,7 +146,7 @@ On a typical local SSD, 500 validated and fsynced stub rows finish in a few tens
 - Streaming (SSE) is not supported; each response body is read completely before validation.
 - Only the OpenAI `/chat/completions` JSON request and response shape is supported.
 - Cost estimates use the static per-1M-token table in `config.json` and report `0.0` for unlisted models.
-- Vision inputs (`llm-role call --image`) base64-encode local files and optionally downscale files over 1.5 MB if Pillow is installed; otherwise original bytes are sent as-is.
+- Vision inputs (`llm-role call --image`) base64-encode local files and downscale files over 1.5 MB when installed with `pip install -e '.[vision]'` (Pillow); otherwise original bytes are sent as-is.
 
 ## Development
 

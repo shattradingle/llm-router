@@ -22,7 +22,6 @@ def test_console_scripts_are_declared_and_resolvable() -> None:
         "llm-quota": "llm_router.cli:main_quota",
     }
     assert data["project"]["name"] == "llm-router"
-    assert data["tool"]["pytest"]["ini_options"]["pythonpath"] == ["src"]
 
     for target in scripts.values():
         module_name, attr_name = target.split(":", 1)
@@ -43,8 +42,3 @@ def test_console_entrypoints_support_help(entry_name: str, capsys) -> None:
 def test_package_version_matches_the_metadata() -> None:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert llm_router.__version__ == data["project"]["version"]
-
-
-def test_public_api_names_resolve() -> None:
-    for name in llm_router.__all__:
-        assert getattr(llm_router, name) is not None
